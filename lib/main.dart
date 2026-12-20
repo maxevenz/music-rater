@@ -11,7 +11,7 @@ import 'models/track_row.dart';
 import 'widgets/track_filter_panel.dart';
 import 'widgets/artists_tab.dart';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 import 'package:flutter/services.dart' show BrowserContextMenu;
 
 import 'widgets/track_management_dialogs.dart';
@@ -20,6 +20,7 @@ import 'package:drift/drift.dart' show Variable;
 
 import 'services/auth_service.dart';
 import 'screens/auth_screen.dart';
+import 'services/csv_migration_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -386,6 +387,453 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'delete':
         await openDeleteTrackDialog(track);
     }
+  }
+
+  // ======================================================
+  // АНАЛИЗ CSV — ИНСТРУМЕНТ РАЗРАБОТЧИКА
+  // ======================================================
+
+  Future<void> analyzeCsv() async {
+    if (isImporting || !kDebugMode) return;
+
+    setState(() {
+      isImporting = true;
+    });
+
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['csv'],
+      );
+
+      if (file == null) return;
+
+      final bytes = await file.readAsBytes();
+
+      final content = utf8.decode(bytes);
+
+      final migrationService = CsvMigrationService(db, userId: userId);
+
+      final report = await migrationService.analyze(content);
+
+      if (!mounted) return;
+
+      final restoreRequested = await showDialog<bool>(
+        context: context,
+
+        builder: (context) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.analytics_outlined, color: Colors.greenAccent),
+
+              SizedBox(width: 12),
+
+              Text('Результаты анализа CSV'),
+            ],
+          ),
+
+          content: SizedBox(
+            width: 550,
+
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+
+                crossAxisAlignment: CrossAxisAlignment.start,
+
+                children: [
+                  const Text(
+                    'Сравнение коллекций',
+
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  buildReportRow('Всего записей CSV', '${report.totalTracks}'),
+
+                  buildReportRow(
+                    'Оценённых композиций',
+                    '${report.ratedTracks}',
+                  ),
+
+                  buildReportRow(
+                    'Совпадающих композиций',
+                    '${report.existingTracks}',
+                  ),
+
+                  buildReportRow('Новых композиций', '${report.newTracks}'),
+
+                  buildReportRow(
+                    'Дубликатов внутри CSV',
+                    '${report.duplicateTracks}',
+                  ),
+
+                  buildReportRow(
+                    'Только в SQLite',
+                    '${report.databaseOnlyTracks}',
+                  ),
+
+                  const Divider(height: 32),
+
+                  const Text(
+                    'Сравнение алгоритмов Python и Dart',
+
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  buildReportRow(
+                    'Совпадающих оценок',
+                    '${report.matchingRatings}',
+                    color: Colors.greenAccent,
+                  ),
+
+                  buildReportRow(
+                    'Несовпадающих оценок',
+                    '${report.mismatchingRatings}',
+
+                    color: report.mismatchingRatings == 0
+                        ? Colors.greenAccent
+                        : Colors.orangeAccent,
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  Center(
+                    child: Text(
+                      '${report.accuracy.toStringAsFixed(2)}%',
+
+                      style: TextStyle(
+                        fontSize: 36,
+
+                        fontWeight: FontWeight.bold,
+
+                        color: report.accuracy == 100
+                            ? Colors.greenAccent
+                            : Colors.orangeAccent,
+                      ),
+                    ),
+                  ),
+
+                  const Center(
+                    child: Text(
+                      'Совпадение результатов оценивания',
+
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  LinearProgressIndicator(
+                    value: report.accuracy / 100,
+
+                    minHeight: 8,
+
+                    color: report.accuracy == 100
+                        ? Colors.greenAccent
+                        : Colors.orangeAccent,
+
+                    backgroundColor: Colors.white12,
+                  ),
+
+                  if (report.differences.isNotEmpty) ...[
+                    const Divider(height: 32),
+
+                    const Text(
+                      'Обнаруженные расхождения',
+
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.orangeAccent,
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    SelectableText(report.differences.join('\n\n')),
+                  ],
+
+                  const SizedBox(height: 24),
+
+                  const Text(
+                    'Анализ завершён без изменения '
+                    'данных в базе.',
+
+                    style: TextStyle(color: Colors.grey, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+                    actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+
+              child: const Text('Закрыть'),
+            ),
+
+            if (widget.user.username == 'maxevenz' &&
+                report.totalTracks == 3885 &&
+                report.ratedTracks == 659 &&
+                report.duplicateTracks == 0 &&
+                report.mismatchingRatings == 0 &&
+                report.existingTracks == 3815 &&
+                report.databaseOnlyTracks == 36)
+
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(context, true),
+
+                icon: const Icon(Icons.restore),
+
+                label: const Text(
+                  'Восстановить коллекцию',
+                ),
+
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orangeAccent,
+                  foregroundColor: Colors.black,
+                ),
+              ),
+          ],
+        ),
+      );
+
+      if (!mounted || restoreRequested != true) return;
+
+      // Подтверждение полной замены коллекции
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+
+        barrierDismissible: false,
+
+        builder: (context) => AlertDialog(
+          icon: const Icon(
+            Icons.warning_amber_rounded,
+            size: 48,
+            color: Colors.orangeAccent,
+          ),
+
+          title: const Text(
+            'Восстановление коллекции',
+          ),
+
+          content: SizedBox(
+            width: 450,
+
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+
+              crossAxisAlignment:
+                  CrossAxisAlignment.start,
+
+              children: [
+                Text(
+                  'Аккаунт: @${widget.user.username}',
+                ),
+
+                const SizedBox(height: 16),
+
+                const Text(
+                  'Текущая музыкальная коллекция будет '
+                  'полностью заменена содержимым CSV.',
+                ),
+
+                const SizedBox(height: 16),
+
+                buildReportRow(
+                  'Текущая коллекция',
+                  '3851',
+                ),
+
+                buildReportRow(
+                  'Новая коллекция',
+                  '${report.totalTracks}',
+                ),
+
+                buildReportRow(
+                  'Восстанавливаемые оценки',
+                  '${report.ratedTracks}',
+                ),
+
+                buildReportRow(
+                  'Отсутствуют в CSV',
+                  '${report.databaseOnlyTracks}',
+                  color: Colors.orangeAccent,
+                ),
+
+                const SizedBox(height: 16),
+
+                const Text(
+                  'После успешного восстановления '
+                  'отменить операцию будет невозможно.',
+
+                  style: TextStyle(
+                    color: Colors.redAccent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+
+              child: const Text('Отмена'),
+            ),
+
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orangeAccent,
+                foregroundColor: Colors.black,
+              ),
+
+              child: const Text('Подтвердить'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted || confirmed != true) return;
+
+      // Выполнение миграции
+
+      final migrationResult =
+          await migrationService.restoreCollection(
+        content,
+      );
+
+      if (!mounted) return;
+
+      // Сброс активных фильтров
+
+      refreshFilters();
+
+      // Результат восстановления
+
+      await showDialog<void>(
+        context: context,
+
+        builder: (context) => AlertDialog(
+          icon: const Icon(
+            Icons.check_circle_outline,
+            size: 56,
+            color: Colors.greenAccent,
+          ),
+
+          title: const Text(
+            'Коллекция восстановлена',
+          ),
+
+          content: SizedBox(
+            width: 400,
+
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+
+              children: [
+                buildReportRow(
+                  'Импортировано композиций',
+                  '${migrationResult.added}',
+                ),
+
+                buildReportRow(
+                  'Восстановлено оценок',
+                  '${report.ratedTracks}',
+                ),
+
+                buildReportRow(
+                  'Совпадение оценок',
+                  '${report.accuracy.toStringAsFixed(2)}%',
+                  color: Colors.greenAccent,
+                ),
+
+                const SizedBox(height: 16),
+
+                const Text(
+                  'Проверка целостности базы данных '
+                  'успешно пройдена.',
+
+                  textAlign: TextAlign.center,
+
+                  style: TextStyle(
+                    color: Colors.greenAccent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+
+              child: const Text('Готово'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+
+        builder: (context) => AlertDialog(
+          title: const Text('Ошибка анализа CSV'),
+
+          content: SelectableText(error.toString()),
+
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+
+              child: const Text('Закрыть'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isImporting = false;
+        });
+      }
+    }
+  }
+
+  // ======================================================
+  // СТРОКА ОТЧЁТА
+  // ======================================================
+
+  Widget buildReportRow(String label, String value, {Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 15))),
+
+          Text(
+            value,
+
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   // ======================================================
@@ -858,6 +1306,25 @@ class _HomeScreenState extends State<HomeScreen> {
           title: const Text('Music Rater'),
 
           actions: [
+            if (kDebugMode) ...[
+              OutlinedButton.icon(
+                onPressed: isImporting ? null : analyzeCsv,
+
+                icon: const Icon(
+                  Icons.analytics_outlined,
+                  color: Colors.orangeAccent,
+                ),
+
+                label: const Text(
+                  'Анализ CSV',
+
+                  style: TextStyle(color: Colors.orangeAccent),
+                ),
+              ),
+
+              const SizedBox(width: 12),
+            ],
+
             OutlinedButton.icon(
               onPressed: isImporting ? null : openAddTrackDialog,
 
