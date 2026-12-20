@@ -10,9 +10,18 @@ import 'widgets/track_rating_dialog.dart';
 import 'models/track_row.dart';
 import 'widgets/track_filter_panel.dart';
 import 'widgets/artists_tab.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show BrowserContextMenu;
 
-void main() {
+import 'widgets/track_management_dialogs.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  if (kIsWeb) {
+    await BrowserContextMenu.disableContextMenu();
+  }
+
   runApp(const MusicRaterApp());
 }
 
@@ -184,6 +193,144 @@ void dispose() {
         artist: track.artist,
       ),
     );
+  }
+    // ======================================================
+  // ДОБАВЛЕНИЕ КОМПОЗИЦИИ
+  // ======================================================
+
+  Future<void> openAddTrackDialog() async {
+    final added = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+
+      builder: (context) => AddTrackDialog(
+        db: db,
+      ),
+    );
+
+    if (!mounted || added != true) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Композиция успешно добавлена'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  // ======================================================
+  // УДАЛЕНИЕ КОМПОЗИЦИИ
+  // ======================================================
+
+  Future<void> openDeleteTrackDialog(TrackRow track) async {
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+
+      builder: (context) => DeleteTrackDialog(
+        db: db,
+        trackId: track.id,
+        artist: track.artist,
+        title: track.title,
+      ),
+    );
+
+    if (!mounted || deleted != true) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Композиция «${track.title}» удалена',
+        ),
+
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  // ======================================================
+  // КОНТЕКСТНОЕ МЕНЮ
+  // ======================================================
+
+  Future<void> showTrackContextMenu(
+    TrackRow track,
+    Offset position,
+  ) async {
+    final overlay = Overlay.of(context)
+        .context
+        .findRenderObject() as RenderBox;
+
+    final localPosition = overlay.globalToLocal(position);
+
+    final action = await showMenu<String>(
+      context: context,
+
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(
+          localPosition.dx,
+          localPosition.dy,
+          0,
+          0,
+        ),
+
+        Offset.zero & overlay.size,
+      ),
+
+      items: const [
+        PopupMenuItem<String>(
+          value: 'edit',
+
+          child: Row(
+            children: [
+              Icon(
+                Icons.edit_outlined,
+                size: 20,
+              ),
+
+              SizedBox(width: 12),
+
+              Text('Оценить / изменить'),
+            ],
+          ),
+        ),
+
+        PopupMenuDivider(),
+
+        PopupMenuItem<String>(
+          value: 'delete',
+
+          child: Row(
+            children: [
+              Icon(
+                Icons.delete_outline,
+                size: 20,
+                color: Colors.redAccent,
+              ),
+
+              SizedBox(width: 12),
+
+              Text(
+                'Удалить',
+
+                style: TextStyle(
+                  color: Colors.redAccent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (!mounted) return;
+
+    switch (action) {
+      case 'edit':
+        await openRatingDialog(track);
+
+      case 'delete':
+        await openDeleteTrackDialog(track);
+    }
   }
 
   // ======================================================
@@ -398,6 +545,14 @@ void dispose() {
   Widget buildTrackRow(TrackRow track, int index) {
     return InkWell(
       onDoubleTap: () => openRatingDialog(track),
+
+      onSecondaryTapUp: (details) {
+        showTrackContextMenu(
+          track,
+          details.globalPosition,
+        );
+      },
+
       hoverColor: Colors.white10,
 
       child: Container(
@@ -681,6 +836,18 @@ void dispose() {
           title: const Text('Music Rater'),
 
           actions: [
+            OutlinedButton.icon(
+              onPressed: isImporting
+                  ? null
+                  : openAddTrackDialog,
+
+              icon: const Icon(Icons.add),
+
+              label: const Text('Добавить трек'),
+            ),
+
+            const SizedBox(width: 12),
+
             Padding(
               padding: const EdgeInsets.only(right: 16),
 
