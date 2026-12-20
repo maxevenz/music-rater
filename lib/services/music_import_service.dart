@@ -272,7 +272,7 @@ class MusicImportService {
             energy: Value(track.energy),
             fun: Value(track.fun),
             dark: Value(track.dark),
-            love: Value(track.love),
+            romantic: Value(track.romantic),
           ),
         );
   }

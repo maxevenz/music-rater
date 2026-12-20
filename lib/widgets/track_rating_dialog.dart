@@ -198,7 +198,7 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
             'energy': mood.energy,
             'fun': mood.fun,
             'dark': mood.dark,
-            'love': mood.love,
+            'romantic': mood.romantic,
           });
         }
 
@@ -303,7 +303,7 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
                 energy: Value(moods['energy']),
                 fun: Value(moods['fun']),
                 dark: Value(moods['dark']),
-                love: Value(moods['love']),
+                romantic: Value(moods['romantic']),
               ),
             );
 

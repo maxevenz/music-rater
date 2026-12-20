@@ -24,7 +24,7 @@ class ImportedTrack {
   final int? energy;
   final int? fun;
   final int? dark;
-  final int? love;
+  final int? romantic;
 
   // Исходная итоговая оценка для проверки миграции
   final double? originalRating;
@@ -50,7 +50,7 @@ class ImportedTrack {
     this.energy,
     this.fun,
     this.dark,
-    this.love,
+    this.romantic,
     this.originalRating,
   });
 
@@ -67,12 +67,9 @@ class ImportedTrack {
 
     final rawLanguage = data['language']?.trim() ?? '';
 
-    final isInstrumental =
-        rawLanguage.toUpperCase() == 'INSTRUMENTAL';
+    final isInstrumental = rawLanguage.toUpperCase() == 'INSTRUMENTAL';
 
-    final language = isInstrumental || rawLanguage.isEmpty
-        ? null
-        : rawLanguage;
+    final language = isInstrumental || rawLanguage.isEmpty ? null : rawLanguage;
 
     return ImportedTrack(
       title: title,
@@ -100,7 +97,12 @@ class ImportedTrack {
       energy: _parseScore(data, 'energy', 0, 5),
       fun: _parseScore(data, 'fun', 0, 5),
       dark: _parseScore(data, 'dark', 0, 5),
-      love: _parseScore(data, 'love', 0, 5),
+      romantic: _parseScore(
+        data,
+        data.containsKey('romantic') ? 'romantic' : 'love',
+        0,
+        5,
+      ),
 
       originalRating: _parseRating(data['rating']),
     );
@@ -157,13 +159,8 @@ class ImportedTrack {
 
     final rating = double.tryParse(value.trim());
 
-    if (rating == null ||
-        !rating.isFinite ||
-        rating < 1 ||
-        rating > 10) {
-      throw FormatException(
-        'Некорректная итоговая оценка: $value',
-      );
+    if (rating == null || !rating.isFinite || rating < 1 || rating > 10) {
+      throw FormatException('Некорректная итоговая оценка: $value');
     }
 
     return rating;
@@ -185,31 +182,23 @@ class ImportedTrack {
         return false;
 
       default:
-        throw FormatException(
-          'Некорректное логическое значение: $value',
-        );
+        throw FormatException('Некорректное логическое значение: $value');
     }
   }
 
   // Наличие хотя бы одной оценки
   bool get hasRatings => [
-        arrangement,
-        lyrics,
-        vocals,
-        atmosphere,
-        retrospect,
-        soul,
-        originality,
-        replayability,
-      ].any((value) => value != null);
+    arrangement,
+    lyrics,
+    vocals,
+    atmosphere,
+    retrospect,
+    soul,
+    originality,
+    replayability,
+  ].any((value) => value != null);
 
   // Наличие эмоциональных характеристик
-  bool get hasMoods => [
-        chill,
-        sad,
-        energy,
-        fun,
-        dark,
-        love,
-      ].any((value) => value != null);
+  bool get hasMoods =>
+      [chill, sad, energy, fun, dark, romantic].any((value) => value != null);
 }

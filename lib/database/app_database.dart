@@ -15,6 +15,8 @@ part 'app_database.g.dart';
     TrackGenres,
     Ratings,
     Moods,
+    Playlists,
+    PlaylistTracks,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -23,7 +25,7 @@ class AppDatabase extends _$AppDatabase {
   // Текущая версия структуры базы данных
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   // ======================================================
   // СОЗДАНИЕ И ОБНОВЛЕНИЕ БАЗЫ ДАННЫХ
@@ -41,21 +43,17 @@ class AppDatabase extends _$AppDatabase {
 
         onUpgrade: (Migrator m, int from, int to) async {
           await transaction(() async {
-            // Миграция с версии 1 на версию 2
+            // ==========================================
+            // МИГРАЦИЯ С ВЕРСИИ 1 НА ВЕРСИЮ 2
+            // ==========================================
 
             if (from < 2) {
-              // Создание таблицы пользователей
-
               await m.createTable(users);
-
-              // Добавление владельца композиции
 
               await m.addColumn(
                 tracks,
                 tracks.userId,
               );
-
-              // Добавление признака ручного ввода
 
               await m.addColumn(
                 tracks,
@@ -63,7 +61,30 @@ class AppDatabase extends _$AppDatabase {
               );
             }
 
-            // Проверка ссылочной целостности
+            // ==========================================
+            // МИГРАЦИЯ С ВЕРСИИ 2 НА ВЕРСИЮ 3
+            // ==========================================
+
+            if (from < 3) {
+              // Переименование характеристики настроения
+
+              await customStatement(
+                'ALTER TABLE moods '
+                'RENAME COLUMN love TO romantic',
+              );
+
+              // Создание таблицы плейлистов
+
+              await m.createTable(playlists);
+
+              // Создание таблицы композиций плейлистов
+
+              await m.createTable(playlistTracks);
+            }
+
+            // ==========================================
+            // ПРОВЕРКА ССЫЛОЧНОЙ ЦЕЛОСТНОСТИ
+            // ==========================================
 
             final violations = await customSelect(
               'PRAGMA foreign_key_check',
