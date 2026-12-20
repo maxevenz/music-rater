@@ -9,6 +9,7 @@ import 'services/rating_service.dart';
 import 'widgets/track_rating_dialog.dart';
 import 'models/track_row.dart';
 import 'widgets/track_filter_panel.dart';
+import 'widgets/artists_tab.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -573,136 +574,162 @@ void dispose() {
   }
 
   // ======================================================
+  // ВКЛАДКА ТРЕКОВ
+  // ======================================================
+
+  Widget buildTracksTab() {
+    return StreamBuilder<List<TrackRow>>(
+      stream: tracksStream,
+
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: SelectableText(
+              'Ошибка базы данных: ${snapshot.error}',
+            ),
+          );
+        }
+
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(),
+          );
+        }
+
+        final tracks = snapshot.data!;
+
+        if (tracks.isEmpty) {
+          return buildEmptyCollection();
+        }
+
+        final filteredTracks = filter.apply(tracks);
+
+        return Column(
+          children: [
+            TrackFilterPanel(
+              filter: filter,
+              tracks: tracks,
+              resultCount: filteredTracks.length,
+              onChanged: refreshFilters,
+            ),
+
+            buildTableHeader(),
+
+            Expanded(
+              child: filteredTracks.isEmpty
+                  ? const Center(
+                      child: Column(
+                        mainAxisAlignment:
+                            MainAxisAlignment.center,
+
+                        children: [
+                          Icon(
+                            Icons.search_off,
+                            size: 64,
+                            color: Colors.grey,
+                          ),
+
+                          SizedBox(height: 12),
+
+                          Text(
+                            'Ничего не найдено',
+                            style: TextStyle(fontSize: 20),
+                          ),
+
+                          SizedBox(height: 6),
+
+                          Text(
+                            'Попробуйте изменить параметры поиска',
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: scrollController,
+
+                      itemCount: filteredTracks.length,
+                      itemExtent: 48,
+
+                      itemBuilder: (context, index) {
+                        return buildTrackRow(
+                          filteredTracks[index],
+                          index,
+                        );
+                      },
+                    ),
+            ),
+
+            buildStatistics(tracks),
+          ],
+        );
+      },
+    );
+  }
+
+  // ======================================================
   // ОСНОВНОЙ ИНТЕРФЕЙС
   // ======================================================
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Music Rater'),
+    return DefaultTabController(
+      length: 2,
 
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: ElevatedButton.icon(
-              onPressed: isImporting ? null : importJson,
-              icon: const Icon(Icons.file_upload_outlined),
-              label: const Text('Импорт JSON из VK'),
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Music Rater'),
+
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+
+              child: ElevatedButton.icon(
+                onPressed: isImporting ? null : importJson,
+
+                icon: const Icon(Icons.file_upload_outlined),
+
+                label: const Text('Импорт JSON из VK'),
+              ),
             ),
+          ],
+
+          bottom: const TabBar(
+            indicatorColor: Colors.greenAccent,
+            labelColor: Colors.greenAccent,
+            unselectedLabelColor: Colors.grey,
+
+            tabs: [
+              Tab(
+                icon: Icon(Icons.music_note),
+                text: 'Треки',
+              ),
+
+              Tab(
+                icon: Icon(Icons.people),
+                text: 'Исполнители',
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
 
-      body: Column(
-        children: [
-          if (isImporting)
-            const LinearProgressIndicator(),
+        body: Column(
+          children: [
+            if (isImporting)
+              const LinearProgressIndicator(),
 
-          Expanded(
-            child: StreamBuilder<List<TrackRow>>(
-              stream: tracksStream,
+            Expanded(
+              child: TabBarView(
+                children: [
+                  buildTracksTab(),
 
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(
-                    child: SelectableText(
-                      'Ошибка базы данных: ${snapshot.error}',
-                    ),
-                  );
-                }
-
-                if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
-                }
-
-                final tracks = snapshot.data!;
-
-                if (tracks.isEmpty) {
-                  return buildEmptyCollection();
-                }
-
-                final filteredTracks = filter.apply(tracks);
-
-                return Column(
-                  children: [
-                    // Панель поиска и фильтрации
-
-                    TrackFilterPanel(
-                      filter: filter,
-                      tracks: tracks,
-                      resultCount: filteredTracks.length,
-                      onChanged: refreshFilters,
-                    ),
-
-                    // Заголовки таблицы
-
-                    buildTableHeader(),
-
-                    // Отфильтрованный список композиций
-
-                    Expanded(
-                      child: filteredTracks.isEmpty
-                          ? const Center(
-                              child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.center,
-
-                                children: [
-                                  Icon(
-                                    Icons.search_off,
-                                    size: 64,
-                                    color: Colors.grey,
-                                  ),
-
-                                  SizedBox(height: 12),
-
-                                  Text(
-                                    'Ничего не найдено',
-                                    style: TextStyle(fontSize: 20),
-                                  ),
-
-                                  SizedBox(height: 6),
-
-                                  Text(
-                                    'Попробуйте изменить параметры поиска',
-                                    style: TextStyle(color: Colors.grey),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : ListView.builder(
-                              controller: scrollController,
-
-                              itemCount: filteredTracks.length,
-                              itemExtent: 48,
-
-                              itemBuilder: (context, index) {
-                                return buildTrackRow(
-                                  filteredTracks[index],
-                                  index,
-                                );
-                              },
-                            ),
-                    ),
-
-                    // Статистика всей коллекции
-
-                    buildStatistics(tracks),
-                  ],
-                );
-              },
+                  ArtistsTab(db: db),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
-
-// ======================================================
-// МОДЕЛЬ СТРОКИ ТАБЛИЦЫ
-// ======================================================
-
