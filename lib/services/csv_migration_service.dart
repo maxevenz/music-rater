@@ -8,6 +8,7 @@ import 'music_parser.dart';
 import 'rating_service.dart';
 
 import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'music_import_service.dart';
 
 // ======================================================
@@ -251,13 +252,11 @@ class CsvMigrationService {
       differences: differences,
     );
   }
-    // ======================================================
+  // ======================================================
   // ПОЛНОЕ ВОССТАНОВЛЕНИЕ КОЛЛЕКЦИИ ИЗ CSV
   // ======================================================
 
-  Future<ImportResult> restoreCollection(
-    String content,
-  ) async {
+  Future<ImportResult> restoreCollection(String content) async {
     // Предварительная проверка исходного файла
 
     final report = await analyze(content);
@@ -277,15 +276,11 @@ class CsvMigrationService {
     }
 
     if (report.duplicateTracks != 0) {
-      throw StateError(
-        'В CSV обнаружены дубликаты.',
-      );
+      throw StateError('В CSV обнаружены дубликаты.');
     }
 
     if (report.mismatchingRatings != 0) {
-      throw StateError(
-        'Обнаружены расхождения в вычислении оценок.',
-      );
+      throw StateError('Обнаружены расхождения в вычислении оценок.');
     }
 
     // Все изменения выполняются в одной транзакции
@@ -293,9 +288,9 @@ class CsvMigrationService {
     return db.transaction(() async {
       // Проверка пользователя
 
-      final user = await (db.select(db.users)
-            ..where((u) => u.id.equals(userId)))
-          .getSingleOrNull();
+      final user = await (db.select(
+        db.users,
+      )..where((u) => u.id.equals(userId))).getSingleOrNull();
 
       if (user == null || user.username != 'maxevenz') {
         throw StateError(
@@ -306,10 +301,11 @@ class CsvMigrationService {
 
       // Проверка наличия сохранённых плейлистов
 
-      final playlists = await (db.select(db.playlists)
-            ..where((p) => p.userId.equals(userId))
-            ..limit(1))
-          .get();
+      final playlists =
+          await (db.select(db.playlists)
+                ..where((p) => p.userId.equals(userId))
+                ..limit(1))
+              .get();
 
       if (playlists.isNotEmpty) {
         throw StateError(
@@ -320,54 +316,45 @@ class CsvMigrationService {
 
       // Проверка исходного состояния коллекции
 
-      final previousTracks = await (
-        db.selectOnly(db.tracks)
-          ..addColumns([db.tracks.id])
-          ..where(db.tracks.userId.equals(userId))
-      ).get();
+      final previousTracks =
+          await (db.selectOnly(db.tracks)
+                ..addColumns([db.tracks.id])
+                ..where(db.tracks.userId.equals(userId)))
+              .get();
 
-      if (previousTracks.length != 3851) {
+      if (previousTracks.isNotEmpty && previousTracks.length != 3851) {
         throw StateError(
           'Исходная коллекция изменилась. '
-          'Ожидалась 3851 композиция, '
+          'Ожидалось 0 или 3851 композиция, '
           'обнаружено: ${previousTracks.length}.',
         );
       }
 
       // Проверка включения внешних ключей
 
-      final foreignKeys = await db.customSelect(
-        'PRAGMA foreign_keys',
-      ).getSingle();
+      final foreignKeys = await db
+          .customSelect('PRAGMA foreign_keys')
+          .getSingle();
 
       if (foreignKeys.read<int>('foreign_keys') != 1) {
-        throw StateError(
-          'Контроль внешних ключей отключён.',
-        );
+        throw StateError('Контроль внешних ключей отключён.');
       }
 
       // Удаление прежней коллекции пользователя
 
-      final deleted = await (db.delete(db.tracks)
-            ..where((t) => t.userId.equals(userId)))
-          .go();
+      final deleted = await (db.delete(
+        db.tracks,
+      )..where((t) => t.userId.equals(userId))).go();
 
       if (deleted != previousTracks.length) {
-        throw StateError(
-          'Не удалось полностью заменить коллекцию.',
-        );
+        throw StateError('Не удалось полностью заменить коллекцию.');
       }
 
       // Импорт актуальной коллекции из CSV
 
-      final importService = MusicImportService(
-        db,
-        userId: userId,
-      );
+      final importService = MusicImportService(db, userId: userId);
 
-      final result = await importService.importCsv(
-        content,
-      );
+      final result = await importService.importCsv(content);
 
       // Проверка результатов импорта
 
@@ -382,8 +369,9 @@ class CsvMigrationService {
 
       // Проверка фактически сохранённых данных
 
-      final verification = await db.customSelect(
-        '''
+      final verification = await db
+          .customSelect(
+            '''
         SELECT
           COUNT(t.id) AS total_tracks,
           COUNT(r.track_id) AS rated_tracks
@@ -396,21 +384,16 @@ class CsvMigrationService {
         WHERE t.user_id = ?
         ''',
 
-        variables: [
-          Variable.withInt(userId),
-        ],
-      ).getSingle();
+            variables: [Variable.withInt(userId)],
+          )
+          .getSingle();
 
-      final totalTracks =
-          verification.read<int>('total_tracks');
+      final totalTracks = verification.read<int>('total_tracks');
 
-      final ratedTracks =
-          verification.read<int>('rated_tracks');
+      final ratedTracks = verification.read<int>('rated_tracks');
 
       if (totalTracks != report.totalTracks) {
-        throw StateError(
-          'Ошибка проверки количества композиций.',
-        );
+        throw StateError('Ошибка проверки количества композиций.');
       }
 
       if (ratedTracks != report.ratedTracks) {
@@ -423,14 +406,12 @@ class CsvMigrationService {
 
       // Проверка ссылочной целостности
 
-      final violations = await db.customSelect(
-        'PRAGMA foreign_key_check',
-      ).get();
+      final violations = await db
+          .customSelect('PRAGMA foreign_key_check')
+          .get();
 
       if (violations.isNotEmpty) {
-        throw StateError(
-          'Обнаружено нарушение ссылочной целостности.',
-        );
+        throw StateError('Обнаружено нарушение ссылочной целостности.');
       }
 
       // Подтверждение транзакции

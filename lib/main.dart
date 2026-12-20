@@ -583,8 +583,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 report.ratedTracks == 659 &&
                 report.duplicateTracks == 0 &&
                 report.mismatchingRatings == 0 &&
-                report.existingTracks == 3815 &&
-                report.databaseOnlyTracks == 36)
+                ((report.existingTracks == 3815 &&
+                        report.databaseOnlyTracks == 36) ||
+                    (report.existingTracks == 0 &&
+                        report.databaseOnlyTracks == 0)))
               ElevatedButton.icon(
                 onPressed: () => Navigator.pop(context, true),
 
@@ -639,7 +641,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 const SizedBox(height: 16),
 
-                buildReportRow('Текущая коллекция', '3851'),
+                buildReportRow(
+                  'Текущая коллекция',
+                  '${report.existingTracks + report.databaseOnlyTracks}',
+                ),
 
                 buildReportRow('Новая коллекция', '${report.totalTracks}'),
 
