@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' hide Column;
 
 import '../database/app_database.dart';
 import '../services/rating_service.dart';
 
 class TrackRatingDialog extends StatefulWidget {
   final AppDatabase db;
+  final int userId;
   final int trackId;
   final String title;
   final String artist;
@@ -13,14 +14,14 @@ class TrackRatingDialog extends StatefulWidget {
   const TrackRatingDialog({
     super.key,
     required this.db,
+    required this.userId,
     required this.trackId,
     required this.title,
     required this.artist,
   });
 
   @override
-  State<TrackRatingDialog> createState() =>
-      _TrackRatingDialogState();
+  State<TrackRatingDialog> createState() => _TrackRatingDialogState();
 }
 
 class _TrackRatingDialogState extends State<TrackRatingDialog> {
@@ -34,13 +35,11 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
   String? errorMessage;
 
   final Map<String, int?> scores = {
-    for (final key in RatingService.criteriaLabels.keys)
-      key: null,
+    for (final key in RatingService.criteriaLabels.keys) key: null,
   };
 
   final Map<String, int?> moods = {
-    for (final key in RatingService.moodLabels.keys)
-      key: null,
+    for (final key in RatingService.moodLabels.keys) key: null,
   };
 
   String language = 'rus';
@@ -137,26 +136,30 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
     final id = widget.trackId;
 
     try {
-      final track = await (db.select(db.tracks)
-            ..where((t) => t.id.equals(id)))
-          .getSingle();
+      final track =
+          await (db.select(
+                db.tracks,
+              )..where((t) => t.id.equals(id) & t.userId.equals(widget.userId)))
+              .getSingleOrNull();
 
-      final rating = await (db.select(db.ratings)
-            ..where((r) => r.trackId.equals(id)))
-          .getSingleOrNull();
+      if (track == null) {
+        throw StateError('Композиция не найдена или недоступна.');
+      }
 
-      final mood = await (db.select(db.moods)
-            ..where((m) => m.trackId.equals(id)))
-          .getSingleOrNull();
+      final rating = await (db.select(
+        db.ratings,
+      )..where((r) => r.trackId.equals(id))).getSingleOrNull();
 
-      final genreRows = await db.customSelect(
-        '''
+      final mood = await (db.select(
+        db.moods,
+      )..where((m) => m.trackId.equals(id))).getSingleOrNull();
+
+      final genreRows = await db.customSelect('''
         SELECT g.name
         FROM genres g
         INNER JOIN track_genres tg ON g.id = tg.genre_id
         WHERE tg.track_id = $id
-        ''',
-      ).get();
+        ''').get();
 
       if (!mounted) return;
 
@@ -168,8 +171,7 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
           language = 'INSTRUMENTAL';
         } else if (track.language == null) {
           language = 'rus';
-        } else if (track.language == 'rus' ||
-            track.language == 'eng') {
+        } else if (track.language == 'rus' || track.language == 'eng') {
           language = track.language!;
         } else {
           language = 'other';
@@ -226,14 +228,11 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
     final rating = RatingService.calculateRating(scores);
 
     if (rating == null) {
-      showWarning(
-        'Выберите хотя бы один основной критерий оценки.',
-      );
+      showWarning('Выберите хотя бы один основной критерий оценки.');
       return;
     }
 
-    if (language == 'other' &&
-        otherLanguageController.text.trim().isEmpty) {
+    if (language == 'other' && otherLanguageController.text.trim().isEmpty) {
       showWarning('Укажите язык исполнения.');
       return;
     }
@@ -250,23 +249,25 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
     final String? savedLanguage = isInstrumental
         ? null
         : language == 'other'
-            ? otherLanguageController.text.trim()
-            : language;
+        ? otherLanguageController.text.trim()
+        : language;
 
     try {
       await db.transaction(() async {
         // Основные характеристики
 
-        final changed = await (db.update(db.tracks)
-              ..where((t) => t.id.equals(id)))
-            .write(
-          TracksCompanion(
-            language: Value(savedLanguage),
-            isInstrumental: Value(isInstrumental),
-            male: Value(isInstrumental ? false : male),
-            female: Value(isInstrumental ? false : female),
-          ),
-        );
+        final changed =
+            await (db.update(db.tracks)..where(
+                  (t) => t.id.equals(id) & t.userId.equals(widget.userId),
+                ))
+                .write(
+                  TracksCompanion(
+                    language: Value(savedLanguage),
+                    isInstrumental: Value(isInstrumental),
+                    male: Value(isInstrumental ? false : male),
+                    female: Value(isInstrumental ? false : female),
+                  ),
+                );
 
         if (changed == 0) {
           throw StateError('Композиция не найдена.');
@@ -274,58 +275,62 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
 
         // Оценки
 
-        await db.into(db.ratings).insertOnConflictUpdate(
-          RatingsCompanion(
-            trackId: Value(id),
-            arrangement: Value(scores['arrangement']),
-            lyrics: Value(scores['lyrics']),
-            vocals: Value(scores['vocals']),
-            atmosphere: Value(scores['atmosphere']),
-            retrospect: Value(scores['retrospect']),
-            soul: Value(scores['soul']),
-            originality: Value(scores['originality']),
-            replayability: Value(scores['replayability']),
-          ),
-        );
+        await db
+            .into(db.ratings)
+            .insertOnConflictUpdate(
+              RatingsCompanion(
+                trackId: Value(id),
+                arrangement: Value(scores['arrangement']),
+                lyrics: Value(scores['lyrics']),
+                vocals: Value(scores['vocals']),
+                atmosphere: Value(scores['atmosphere']),
+                retrospect: Value(scores['retrospect']),
+                soul: Value(scores['soul']),
+                originality: Value(scores['originality']),
+                replayability: Value(scores['replayability']),
+              ),
+            );
 
         // Настроение
 
-        await db.into(db.moods).insertOnConflictUpdate(
-          MoodsCompanion(
-            trackId: Value(id),
-            chill: Value(moods['chill']),
-            sad: Value(moods['sad']),
-            energy: Value(moods['energy']),
-            fun: Value(moods['fun']),
-            dark: Value(moods['dark']),
-            love: Value(moods['love']),
-          ),
-        );
+        await db
+            .into(db.moods)
+            .insertOnConflictUpdate(
+              MoodsCompanion(
+                trackId: Value(id),
+                chill: Value(moods['chill']),
+                sad: Value(moods['sad']),
+                energy: Value(moods['energy']),
+                fun: Value(moods['fun']),
+                dark: Value(moods['dark']),
+                love: Value(moods['love']),
+              ),
+            );
 
         // Удаляем предыдущие связи с жанрами
 
-        await (db.delete(db.trackGenres)
-              ..where((g) => g.trackId.equals(id)))
-            .go();
+        await (db.delete(
+          db.trackGenres,
+        )..where((g) => g.trackId.equals(id))).go();
 
         // Сохраняем выбранные жанры
 
         for (final genreName in selectedGenres) {
-          final existingGenre = await (db.select(db.genres)
-                ..where((g) => g.name.equals(genreName)))
-              .getSingleOrNull();
+          final existingGenre = await (db.select(
+            db.genres,
+          )..where((g) => g.name.equals(genreName))).getSingleOrNull();
 
-          final genreId = existingGenre?.id ??
-              await db.into(db.genres).insert(
-                GenresCompanion.insert(name: genreName),
+          final genreId =
+              existingGenre?.id ??
+              await db
+                  .into(db.genres)
+                  .insert(GenresCompanion.insert(name: genreName));
+
+          await db
+              .into(db.trackGenres)
+              .insert(
+                TrackGenresCompanion.insert(trackId: id, genreId: genreId),
               );
-
-          await db.into(db.trackGenres).insert(
-            TrackGenresCompanion.insert(
-              trackId: id,
-              genreId: genreId,
-            ),
-          );
         }
       });
 
@@ -369,16 +374,10 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
 
   Widget sectionTitle(String title) {
     return Padding(
-      padding: const EdgeInsets.only(
-        top: 16,
-        bottom: 8,
-      ),
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
       child: Text(
         title,
-        style: const TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
-        ),
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
       ),
     );
   }
@@ -406,10 +405,7 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
               },
             ),
 
-            Expanded(
-              flex: 3,
-              child: Text(label),
-            ),
+            Expanded(flex: 3, child: Text(label)),
 
             Expanded(
               flex: 3,
@@ -453,10 +449,7 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
 
         return Row(
           children: [
-            Expanded(
-              flex: 2,
-              child: Text(entry.value),
-            ),
+            Expanded(flex: 2, child: Text(entry.value)),
 
             Expanded(
               flex: 3,
@@ -476,10 +469,7 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
 
             SizedBox(
               width: 35,
-              child: Text(
-                '${moods[key] ?? 0}',
-                textAlign: TextAlign.center,
-              ),
+              child: Text('${moods[key] ?? 0}', textAlign: TextAlign.center),
             ),
           ],
         );
@@ -572,10 +562,7 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
   // ======================================================
 
   Widget buildGenres() {
-    final availableGenres = {
-      ...genres,
-      ...selectedGenres,
-    };
+    final availableGenres = {...genres, ...selectedGenres};
 
     return Wrap(
       spacing: 6,
@@ -614,20 +601,14 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
           children: [
             Text(
               widget.title,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
 
             const SizedBox(height: 4),
 
             Text(
               widget.artist,
-              style: const TextStyle(
-                fontSize: 16,
-                color: Colors.grey,
-              ),
+              style: const TextStyle(fontSize: 16, color: Colors.grey),
             ),
 
             const SizedBox(height: 12),
@@ -647,70 +628,61 @@ class _TrackRatingDialogState extends State<TrackRatingDialog> {
         content: SizedBox(
           width: 750,
           child: isLoading
-              ? const Center(
-                  child: CircularProgressIndicator(),
-                )
+              ? const Center(child: CircularProgressIndicator())
               : errorMessage != null
-                  ? SelectableText(errorMessage!)
-                  : AbsorbPointer(
-                      absorbing: isSaving,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            sectionTitle('Критерии оценки'),
+              ? SelectableText(errorMessage!)
+              : AbsorbPointer(
+                  absorbing: isSaving,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        sectionTitle('Критерии оценки'),
 
-                            buildCriteria(),
+                        buildCriteria(),
 
-                            const Divider(height: 28),
+                        const Divider(height: 28),
 
-                            sectionTitle('Настроение'),
+                        sectionTitle('Настроение'),
 
-                            buildMoods(),
+                        buildMoods(),
 
-                            const Divider(height: 28),
+                        const Divider(height: 28),
 
-                            sectionTitle('Язык исполнения'),
+                        sectionTitle('Язык исполнения'),
 
-                            buildLanguage(),
+                        buildLanguage(),
 
-                            if (language != 'INSTRUMENTAL') ...[
-                              sectionTitle('Голос исполнителя'),
-                              buildVocals(),
-                            ],
+                        if (language != 'INSTRUMENTAL') ...[
+                          sectionTitle('Голос исполнителя'),
+                          buildVocals(),
+                        ],
 
-                            const Divider(height: 28),
+                        const Divider(height: 28),
 
-                            sectionTitle('Жанры'),
+                        sectionTitle('Жанры'),
 
-                            buildGenres(),
+                        buildGenres(),
 
-                            const SizedBox(height: 16),
-                          ],
-                        ),
-                      ),
+                        const SizedBox(height: 16),
+                      ],
                     ),
+                  ),
+                ),
         ),
 
         actions: [
           TextButton(
-            onPressed: isSaving
-                ? null
-                : () => Navigator.pop(context, false),
+            onPressed: isSaving ? null : () => Navigator.pop(context, false),
             child: const Text('Отмена'),
           ),
 
           ElevatedButton(
-            onPressed: isSaving ||
-                    isLoading ||
-                    errorMessage != null
+            onPressed: isSaving || isLoading || errorMessage != null
                 ? null
                 : saveTrackData,
-            child: Text(
-              isSaving ? 'Сохранение...' : 'Сохранить',
-            ),
+            child: Text(isSaving ? 'Сохранение...' : 'Сохранить'),
           ),
         ],
       ),

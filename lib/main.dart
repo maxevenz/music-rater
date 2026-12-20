@@ -10,10 +10,16 @@ import 'widgets/track_rating_dialog.dart';
 import 'models/track_row.dart';
 import 'widgets/track_filter_panel.dart';
 import 'widgets/artists_tab.dart';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show BrowserContextMenu;
 
 import 'widgets/track_management_dialogs.dart';
+
+import 'package:drift/drift.dart' show Variable;
+
+import 'services/auth_service.dart';
+import 'screens/auth_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,16 +31,71 @@ Future<void> main() async {
   runApp(const MusicRaterApp());
 }
 
-class MusicRaterApp extends StatelessWidget {
+class MusicRaterApp extends StatefulWidget {
   const MusicRaterApp({super.key});
+
+  @override
+  State<MusicRaterApp> createState() => _MusicRaterAppState();
+}
+
+class _MusicRaterAppState extends State<MusicRaterApp> {
+  late final AppDatabase db;
+  late final AuthService authService;
+
+  User? currentUser;
+
+  @override
+  void initState() {
+    super.initState();
+
+    db = AppDatabase();
+    authService = AuthService(db);
+  }
+
+  @override
+  void dispose() {
+    db.close();
+    super.dispose();
+  }
+
+  // Успешная авторизация
+
+  void onAuthenticated(User user) {
+    setState(() {
+      currentUser = user;
+    });
+  }
+
+  // Выход из аккаунта
+
+  void logout() {
+    authService.logout();
+
+    setState(() {
+      currentUser = null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Music Rater',
+
       debugShowCheckedModeBanner: false,
+
       theme: ThemeData.dark(),
-      home: const HomeScreen(),
+
+      home: currentUser == null
+          ? AuthScreen(
+              authService: authService,
+              onAuthenticated: onAuthenticated,
+            )
+          : HomeScreen(
+              key: ValueKey(currentUser!.id),
+              db: db,
+              user: currentUser!,
+              onLogout: logout,
+            ),
     );
   }
 }
@@ -44,14 +105,25 @@ class MusicRaterApp extends StatelessWidget {
 // ======================================================
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final AppDatabase db;
+  final User user;
+  final VoidCallback onLogout;
+
+  const HomeScreen({
+    super.key,
+    required this.db,
+    required this.user,
+    required this.onLogout,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final AppDatabase db = AppDatabase();
+  AppDatabase get db => widget.db;
+
+  int get userId => widget.user.id;
 
   late final MusicImportService importService;
   late final Stream<List<TrackRow>> tracksStream;
@@ -59,8 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool isImporting = false;
   final TrackFilter filter = TrackFilter();
 
-  final ScrollController scrollController =
-      ScrollController();
+  final ScrollController scrollController = ScrollController();
 
   void refreshFilters() {
     setState(() {});
@@ -74,24 +145,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
 
-    importService = MusicImportService(db);
+    importService = MusicImportService(db, userId: userId);
     tracksStream = watchTracks();
   }
 
-@override
-void dispose() {
-  scrollController.dispose();
-  db.close();
-  super.dispose();
-}
+  @override
+  void dispose() {
+    scrollController.dispose();
+    super.dispose();
+  }
 
   // ======================================================
   // ПОЛУЧЕНИЕ ДАННЫХ ИЗ БАЗЫ
   // ======================================================
 
   Stream<List<TrackRow>> watchTracks() {
-    return db.customSelect(
-      '''
+    return db
+        .customSelect(
+          '''
       SELECT
         t.id AS track_id,
         t.title AS track_title,
@@ -136,46 +207,55 @@ void dispose() {
       LEFT JOIN ratings r
         ON r.track_id = t.id
 
-      ORDER BY t.id ASC
+      WHERE t.user_id = ?
+
+      ORDER BY
+        t.is_manual DESC,
+        CASE WHEN t.is_manual = 1 THEN t.id END DESC,
+        t.id ASC
       ''',
-      readsFrom: {
-        db.tracks,
-        db.artists,
-        db.trackArtists,
-        db.ratings,
-        db.genres,
-        db.trackGenres,
-      },
-    ).watch().map((rows) {
-      return rows.map((row) {
-        final scores = <String, int?>{
-          'arrangement': row.readNullable<int>('arrangement'),
-          'lyrics': row.readNullable<int>('lyrics'),
-          'vocals': row.readNullable<int>('vocals'),
-          'atmosphere': row.readNullable<int>('atmosphere'),
-          'retrospect': row.readNullable<int>('retrospect'),
-          'soul': row.readNullable<int>('soul'),
-          'originality': row.readNullable<int>('originality'),
-          'replayability': row.readNullable<int>('replayability'),
-        };
 
-        final rating = RatingService.calculateRating(scores);
+          variables: [Variable.withInt(userId)],
 
-        final isInstrumental =
-            row.read<int>('is_instrumental') == 1;
+          readsFrom: {
+            db.tracks,
+            db.artists,
+            db.trackArtists,
+            db.ratings,
+            db.genres,
+            db.trackGenres,
+          },
+        )
+        .watch()
+        .map((rows) {
+          return rows.map((row) {
+            final scores = <String, int?>{
+              'arrangement': row.readNullable<int>('arrangement'),
+              'lyrics': row.readNullable<int>('lyrics'),
+              'vocals': row.readNullable<int>('vocals'),
+              'atmosphere': row.readNullable<int>('atmosphere'),
+              'retrospect': row.readNullable<int>('retrospect'),
+              'soul': row.readNullable<int>('soul'),
+              'originality': row.readNullable<int>('originality'),
+              'replayability': row.readNullable<int>('replayability'),
+            };
 
-        return TrackRow(
-          id: row.read<int>('track_id'),
-          title: row.read<String>('track_title'),
-          artist: row.readNullable<String>('artists') ?? '',
-          rating: rating,
-          language: isInstrumental
-              ? 'INSTRUMENTAL'
-              : row.readNullable<String>('language') ?? '',
-          genres: row.readNullable<String>('genres') ?? '',
-        );
-      }).toList();
-    });
+            final rating = RatingService.calculateRating(scores);
+
+            final isInstrumental = row.read<int>('is_instrumental') == 1;
+
+            return TrackRow(
+              id: row.read<int>('track_id'),
+              title: row.read<String>('track_title'),
+              artist: row.readNullable<String>('artists') ?? '',
+              rating: rating,
+              language: isInstrumental
+                  ? 'INSTRUMENTAL'
+                  : row.readNullable<String>('language') ?? '',
+              genres: row.readNullable<String>('genres') ?? '',
+            );
+          }).toList();
+        });
   }
 
   // ======================================================
@@ -188,13 +268,14 @@ void dispose() {
       barrierDismissible: false,
       builder: (context) => TrackRatingDialog(
         db: db,
+        userId: userId,
         trackId: track.id,
         title: track.title,
         artist: track.artist,
       ),
     );
   }
-    // ======================================================
+  // ======================================================
   // ДОБАВЛЕНИЕ КОМПОЗИЦИИ
   // ======================================================
 
@@ -203,9 +284,7 @@ void dispose() {
       context: context,
       barrierDismissible: false,
 
-      builder: (context) => AddTrackDialog(
-        db: db,
-      ),
+      builder: (context) => AddTrackDialog(db: db, userId: userId),
     );
 
     if (!mounted || added != true) return;
@@ -229,6 +308,7 @@ void dispose() {
 
       builder: (context) => DeleteTrackDialog(
         db: db,
+        userId: userId,
         trackId: track.id,
         artist: track.artist,
         title: track.title,
@@ -239,9 +319,7 @@ void dispose() {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          'Композиция «${track.title}» удалена',
-        ),
+        content: Text('Композиция «${track.title}» удалена'),
 
         duration: const Duration(seconds: 2),
       ),
@@ -252,13 +330,8 @@ void dispose() {
   // КОНТЕКСТНОЕ МЕНЮ
   // ======================================================
 
-  Future<void> showTrackContextMenu(
-    TrackRow track,
-    Offset position,
-  ) async {
-    final overlay = Overlay.of(context)
-        .context
-        .findRenderObject() as RenderBox;
+  Future<void> showTrackContextMenu(TrackRow track, Offset position) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
 
     final localPosition = overlay.globalToLocal(position);
 
@@ -266,12 +339,7 @@ void dispose() {
       context: context,
 
       position: RelativeRect.fromRect(
-        Rect.fromLTWH(
-          localPosition.dx,
-          localPosition.dy,
-          0,
-          0,
-        ),
+        Rect.fromLTWH(localPosition.dx, localPosition.dy, 0, 0),
 
         Offset.zero & overlay.size,
       ),
@@ -282,10 +350,7 @@ void dispose() {
 
           child: Row(
             children: [
-              Icon(
-                Icons.edit_outlined,
-                size: 20,
-              ),
+              Icon(Icons.edit_outlined, size: 20),
 
               SizedBox(width: 12),
 
@@ -301,21 +366,11 @@ void dispose() {
 
           child: Row(
             children: [
-              Icon(
-                Icons.delete_outline,
-                size: 20,
-                color: Colors.redAccent,
-              ),
+              Icon(Icons.delete_outline, size: 20, color: Colors.redAccent),
 
               SizedBox(width: 12),
 
-              Text(
-                'Удалить',
-
-                style: TextStyle(
-                  color: Colors.redAccent,
-                ),
-              ),
+              Text('Удалить', style: TextStyle(color: Colors.redAccent)),
             ],
           ),
         ),
@@ -415,7 +470,8 @@ void dispose() {
     TrackSortColumn column, {
     bool center = false,
   }) {
-    final active = filter.sortColumn == column &&
+    final active =
+        filter.sortColumn == column &&
         filter.sortDirection != SortDirection.none;
 
     return InkWell(
@@ -441,9 +497,7 @@ void dispose() {
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
 
-                  color: active
-                      ? Colors.greenAccent
-                      : null,
+                  color: active ? Colors.greenAccent : null,
                 ),
               ),
             ),
@@ -452,8 +506,7 @@ void dispose() {
               const SizedBox(width: 4),
 
               Icon(
-                filter.sortDirection ==
-                        SortDirection.ascending
+                filter.sortDirection == SortDirection.ascending
                     ? Icons.arrow_upward
                     : Icons.arrow_downward,
 
@@ -475,37 +528,24 @@ void dispose() {
     return Container(
       color: Colors.white10,
 
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
 
       child: Row(
         children: [
           const SizedBox(
             width: 60,
 
-            child: Text(
-              '№',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            child: Text('№', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
 
           Expanded(
             flex: 3,
-            child: buildSortableHeader(
-              'Исполнитель',
-              TrackSortColumn.artist,
-            ),
+            child: buildSortableHeader('Исполнитель', TrackSortColumn.artist),
           ),
 
           Expanded(
             flex: 4,
-            child: buildSortableHeader(
-              'Название',
-              TrackSortColumn.title,
-            ),
+            child: buildSortableHeader('Название', TrackSortColumn.title),
           ),
 
           SizedBox(
@@ -528,10 +568,7 @@ void dispose() {
 
           Expanded(
             flex: 3,
-            child: buildSortableHeader(
-              'Жанры',
-              TrackSortColumn.genres,
-            ),
+            child: buildSortableHeader('Жанры', TrackSortColumn.genres),
           ),
         ],
       ),
@@ -547,64 +584,43 @@ void dispose() {
       onDoubleTap: () => openRatingDialog(track),
 
       onSecondaryTapUp: (details) {
-        showTrackContextMenu(
-          track,
-          details.globalPosition,
-        );
+        showTrackContextMenu(track, details.globalPosition);
       },
 
       hoverColor: Colors.white10,
 
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 16,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
 
         decoration: const BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: Colors.white12,
-            ),
-          ),
+          border: Border(bottom: BorderSide(color: Colors.white12)),
         ),
 
         child: Row(
           children: [
             // Порядковый номер
 
-            SizedBox(
-              width: 60,
-              child: Text('${index + 1}'),
-            ),
+            SizedBox(width: 60, child: Text('${index + 1}')),
 
             // Исполнитель
-
             Expanded(
               flex: 3,
               child: Tooltip(
                 message: track.artist,
-                child: Text(
-                  track.artist,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(track.artist, overflow: TextOverflow.ellipsis),
               ),
             ),
 
             // Название композиции
-
             Expanded(
               flex: 4,
               child: Tooltip(
                 message: track.title,
-                child: Text(
-                  track.title,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(track.title, overflow: TextOverflow.ellipsis),
               ),
             ),
 
             // Итоговая оценка
-
             SizedBox(
               width: 85,
               child: Text(
@@ -620,7 +636,6 @@ void dispose() {
             ),
 
             // Язык
-
             SizedBox(
               width: 125,
               child: Text(
@@ -631,15 +646,11 @@ void dispose() {
             ),
 
             // Жанры
-
             Expanded(
               flex: 3,
               child: Tooltip(
                 message: track.genres,
-                child: Text(
-                  track.genres,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(track.genres, overflow: TextOverflow.ellipsis),
               ),
             ),
           ],
@@ -655,9 +666,7 @@ void dispose() {
   Widget buildStatistics(List<TrackRow> tracks) {
     final total = tracks.length;
 
-    final rated = tracks
-        .where((track) => track.rating != null)
-        .length;
+    final rated = tracks.where((track) => track.rating != null).length;
 
     final progress = total == 0 ? 0.0 : rated / total;
 
@@ -667,19 +676,14 @@ void dispose() {
       width: double.infinity,
       color: Colors.white10,
 
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 14,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Оценено $rated треков из $total ($percent%)',
-            style: const TextStyle(
-              fontSize: 16,
-            ),
+            style: const TextStyle(fontSize: 16),
           ),
 
           const SizedBox(height: 10),
@@ -704,18 +708,11 @@ void dispose() {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            Icons.library_music_outlined,
-            size: 72,
-            color: Colors.grey,
-          ),
+          Icon(Icons.library_music_outlined, size: 72, color: Colors.grey),
 
           SizedBox(height: 16),
 
-          Text(
-            'Музыкальная коллекция пуста',
-            style: TextStyle(fontSize: 22),
-          ),
+          Text('Музыкальная коллекция пуста', style: TextStyle(fontSize: 22)),
 
           SizedBox(height: 8),
 
@@ -729,6 +726,43 @@ void dispose() {
   }
 
   // ======================================================
+  // ВЫХОД ИЗ АККАУНТА
+  // ======================================================
+
+  Future<void> confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+
+      builder: (context) => AlertDialog(
+        title: const Text('Выход из аккаунта'),
+
+        content: const Text(
+          'Вы действительно хотите выйти из аккаунта?\n\n'
+          'Все сохранённые данные останутся в базе данных.',
+        ),
+
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+
+            child: const Text('Отмена'),
+          ),
+
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+
+            child: const Text('Выйти'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      widget.onLogout();
+    }
+  }
+
+  // ======================================================
   // ВКЛАДКА ТРЕКОВ
   // ======================================================
 
@@ -739,16 +773,12 @@ void dispose() {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(
-            child: SelectableText(
-              'Ошибка базы данных: ${snapshot.error}',
-            ),
+            child: SelectableText('Ошибка базы данных: ${snapshot.error}'),
           );
         }
 
         if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(),
-          );
+          return const Center(child: CircularProgressIndicator());
         }
 
         final tracks = snapshot.data!;
@@ -774,15 +804,10 @@ void dispose() {
               child: filteredTracks.isEmpty
                   ? const Center(
                       child: Column(
-                        mainAxisAlignment:
-                            MainAxisAlignment.center,
+                        mainAxisAlignment: MainAxisAlignment.center,
 
                         children: [
-                          Icon(
-                            Icons.search_off,
-                            size: 64,
-                            color: Colors.grey,
-                          ),
+                          Icon(Icons.search_off, size: 64, color: Colors.grey),
 
                           SizedBox(height: 12),
 
@@ -807,10 +832,7 @@ void dispose() {
                       itemExtent: 48,
 
                       itemBuilder: (context, index) {
-                        return buildTrackRow(
-                          filteredTracks[index],
-                          index,
-                        );
+                        return buildTrackRow(filteredTracks[index], index);
                       },
                     ),
             ),
@@ -837,9 +859,7 @@ void dispose() {
 
           actions: [
             OutlinedButton.icon(
-              onPressed: isImporting
-                  ? null
-                  : openAddTrackDialog,
+              onPressed: isImporting ? null : openAddTrackDialog,
 
               icon: const Icon(Icons.add),
 
@@ -848,17 +868,75 @@ void dispose() {
 
             const SizedBox(width: 12),
 
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
+            ElevatedButton.icon(
+              onPressed: isImporting ? null : importJson,
 
-              child: ElevatedButton.icon(
-                onPressed: isImporting ? null : importJson,
+              icon: const Icon(Icons.file_upload_outlined),
 
-                icon: const Icon(Icons.file_upload_outlined),
+              label: const Text('Импорт JSON из VK'),
+            ),
 
-                label: const Text('Импорт JSON из VK'),
+            const SizedBox(width: 24),
+
+            const VerticalDivider(indent: 12, endIndent: 12, width: 1),
+
+            const SizedBox(width: 20),
+
+            CircleAvatar(
+              radius: 17,
+
+              backgroundColor: Colors.greenAccent.withValues(alpha: 0.15),
+
+              child: const Icon(
+                Icons.person_outline,
+                color: Colors.greenAccent,
+                size: 21,
               ),
             ),
+
+            const SizedBox(width: 10),
+
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 150),
+
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+
+                children: [
+                  Text(
+                    widget.user.displayName,
+
+                    overflow: TextOverflow.ellipsis,
+
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+
+                  Text(
+                    '@${widget.user.username}',
+
+                    overflow: TextOverflow.ellipsis,
+
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(width: 12),
+
+            IconButton(
+              onPressed: isImporting ? null : confirmLogout,
+
+              tooltip: 'Выйти из аккаунта',
+
+              icon: const Icon(Icons.logout),
+            ),
+
+            const SizedBox(width: 12),
           ],
 
           bottom: const TabBar(
@@ -867,30 +945,23 @@ void dispose() {
             unselectedLabelColor: Colors.grey,
 
             tabs: [
-              Tab(
-                icon: Icon(Icons.music_note),
-                text: 'Треки',
-              ),
+              Tab(icon: Icon(Icons.music_note), text: 'Треки'),
 
-              Tab(
-                icon: Icon(Icons.people),
-                text: 'Исполнители',
-              ),
+              Tab(icon: Icon(Icons.people), text: 'Исполнители'),
             ],
           ),
         ),
 
         body: Column(
           children: [
-            if (isImporting)
-              const LinearProgressIndicator(),
+            if (isImporting) const LinearProgressIndicator(),
 
             Expanded(
               child: TabBarView(
                 children: [
                   buildTracksTab(),
 
-                  ArtistsTab(db: db),
+                  ArtistsTab(db: db, userId: userId),
                 ],
               ),
             ),

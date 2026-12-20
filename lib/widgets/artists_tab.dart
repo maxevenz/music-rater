@@ -6,13 +6,13 @@ import '../services/artist_service.dart';
 import '../services/rating_service.dart';
 import 'track_rating_dialog.dart';
 
+import 'package:drift/drift.dart' show Variable;
+
 class ArtistsTab extends StatefulWidget {
   final AppDatabase db;
+  final int userId;
 
-  const ArtistsTab({
-    super.key,
-    required this.db,
-  });
+  const ArtistsTab({super.key, required this.db, required this.userId});
 
   @override
   State<ArtistsTab> createState() => _ArtistsTabState();
@@ -24,17 +24,15 @@ class _ArtistsTabState extends State<ArtistsTab> {
 
   final ArtistFilter filter = ArtistFilter();
 
-  final TextEditingController searchController =
-      TextEditingController();
+  final TextEditingController searchController = TextEditingController();
 
-  final ScrollController scrollController =
-      ScrollController();
+  final ScrollController scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
 
-    artistService = ArtistService(widget.db);
+    artistService = ArtistService(widget.db, userId: widget.userId);
     artistsStream = artistService.watchArtists();
   }
 
@@ -70,8 +68,9 @@ class _ArtistsTabState extends State<ArtistsTab> {
   Future<void> openArtistTracks(ArtistRow artist) async {
     final db = widget.db;
 
-    final tracksStream = db.customSelect(
-      '''
+    final tracksStream = db
+        .customSelect(
+          '''
       SELECT
         t.id AS track_id,
         t.title AS track_title,
@@ -105,18 +104,23 @@ class _ArtistsTabState extends State<ArtistsTab> {
       LEFT JOIN ratings r
         ON t.id = r.track_id
 
-      WHERE ta.artist_id = ${artist.id}
+      WHERE ta.artist_id = ?
+        AND t.user_id = ?
 
-      ORDER BY t.id ASC
+      ORDER BY
+        t.is_manual DESC,
+        CASE WHEN t.is_manual = 1 THEN t.id END DESC,
+        t.id ASC
       ''',
 
-      readsFrom: {
-        db.tracks,
-        db.trackArtists,
-        db.artists,
-        db.ratings,
-      },
-    ).watch();
+          variables: [
+            Variable.withInt(artist.id),
+            Variable.withInt(widget.userId),
+          ],
+
+          readsFrom: {db.tracks, db.trackArtists, db.artists, db.ratings},
+        )
+        .watch();
 
     await showDialog<void>(
       context: context,
@@ -133,15 +137,11 @@ class _ArtistsTabState extends State<ArtistsTab> {
 
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return SelectableText(
-                  'Ошибка: ${snapshot.error}',
-                );
+                return SelectableText('Ошибка: ${snapshot.error}');
               }
 
               if (!snapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(),
-                );
+                return const Center(child: CircularProgressIndicator());
               }
 
               final rows = snapshot.data!;
@@ -152,9 +152,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
                 children: [
                   Text(
                     'Всего композиций: ${rows.length}',
-                    style: const TextStyle(
-                      color: Colors.grey,
-                    ),
+                    style: const TextStyle(color: Colors.grey),
                   ),
 
                   const SizedBox(height: 12),
@@ -168,28 +166,20 @@ class _ArtistsTabState extends State<ArtistsTab> {
                       itemBuilder: (context, index) {
                         final row = rows[index];
 
-                        final trackId =
-                            row.read<int>('track_id');
+                        final trackId = row.read<int>('track_id');
 
-                        final title =
-                            row.read<String>('track_title');
+                        final title = row.read<String>('track_title');
 
                         final allArtists =
-                            row.readNullable<String>(
-                              'all_artists',
-                            ) ??
+                            row.readNullable<String>('all_artists') ??
                             artist.name;
 
                         final scores = <String, int?>{
-                          for (final key in
-                              RatingService.criteriaLabels.keys)
+                          for (final key in RatingService.criteriaLabels.keys)
                             key: row.readNullable<int>(key),
                         };
 
-                        final rating =
-                            RatingService.calculateRating(
-                              scores,
-                            );
+                        final rating = RatingService.calculateRating(scores);
 
                         return InkWell(
                           onDoubleTap: () {
@@ -197,9 +187,9 @@ class _ArtistsTabState extends State<ArtistsTab> {
                               context: context,
                               barrierDismissible: false,
 
-                              builder: (context) =>
-                                  TrackRatingDialog(
+                              builder: (context) => TrackRatingDialog(
                                 db: db,
+                                userId: widget.userId,
                                 trackId: trackId,
                                 title: title,
                                 artist: allArtists,
@@ -215,9 +205,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
 
                             decoration: const BoxDecoration(
                               border: Border(
-                                bottom: BorderSide(
-                                  color: Colors.white12,
-                                ),
+                                bottom: BorderSide(color: Colors.white12),
                               ),
                             ),
 
@@ -236,8 +224,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
                                     children: [
                                       Text(
                                         title,
-                                        overflow:
-                                            TextOverflow.ellipsis,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
 
                                       if (allArtists != artist.name)
@@ -294,10 +281,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
 
   Widget buildSearchPanel(int resultCount) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 12,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
 
       child: Row(
         children: [
@@ -385,8 +369,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
           IconButton(
             tooltip: 'Сбросить фильтры',
 
-            onPressed:
-                filter.hasActiveFilters ? resetFilters : null,
+            onPressed: filter.hasActiveFilters ? resetFilters : null,
 
             icon: const Icon(Icons.restart_alt),
           ),
@@ -438,9 +421,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
               const SizedBox(width: 4),
 
               Icon(
-                filter.ascending
-                    ? Icons.arrow_upward
-                    : Icons.arrow_downward,
+                filter.ascending ? Icons.arrow_upward : Icons.arrow_downward,
 
                 color: Colors.greenAccent,
                 size: 16,
@@ -460,10 +441,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
 
       child: Row(
         children: [
-          const SizedBox(
-            width: 60,
-            child: Text('№'),
-          ),
+          const SizedBox(width: 60, child: Text('№')),
 
           Expanded(
             flex: 4,
@@ -484,26 +462,17 @@ class _ArtistsTabState extends State<ArtistsTab> {
 
           Expanded(
             flex: 2,
-            child: buildHeader(
-              'Оценено',
-              ArtistSortColumn.ratedTracks,
-            ),
+            child: buildHeader('Оценено', ArtistSortColumn.ratedTracks),
           ),
 
           Expanded(
             flex: 2,
-            child: buildHeader(
-              'Всего треков',
-              ArtistSortColumn.totalTracks,
-            ),
+            child: buildHeader('Всего треков', ArtistSortColumn.totalTracks),
           ),
 
           Expanded(
             flex: 3,
-            child: buildHeader(
-              'Прогресс',
-              ArtistSortColumn.progress,
-            ),
+            child: buildHeader('Прогресс', ArtistSortColumn.progress),
           ),
         ],
       ),
@@ -524,26 +493,16 @@ class _ArtistsTabState extends State<ArtistsTab> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
 
         decoration: const BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: Colors.white12,
-            ),
-          ),
+          border: Border(bottom: BorderSide(color: Colors.white12)),
         ),
 
         child: Row(
           children: [
-            SizedBox(
-              width: 60,
-              child: Text('${index + 1}'),
-            ),
+            SizedBox(width: 60, child: Text('${index + 1}')),
 
             Expanded(
               flex: 4,
-              child: Text(
-                artist.name,
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: Text(artist.name, overflow: TextOverflow.ellipsis),
             ),
 
             Expanded(
@@ -555,9 +514,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
                 textAlign: TextAlign.center,
 
                 style: TextStyle(
-                  color: artist.hasRatings
-                      ? Colors.greenAccent
-                      : Colors.grey,
+                  color: artist.hasRatings ? Colors.greenAccent : Colors.grey,
 
                   fontWeight: FontWeight.bold,
                 ),
@@ -567,19 +524,13 @@ class _ArtistsTabState extends State<ArtistsTab> {
             Expanded(
               flex: 2,
 
-              child: Text(
-                '${artist.ratedTracks}',
-                textAlign: TextAlign.center,
-              ),
+              child: Text('${artist.ratedTracks}', textAlign: TextAlign.center),
             ),
 
             Expanded(
               flex: 2,
 
-              child: Text(
-                '${artist.totalTracks}',
-                textAlign: TextAlign.center,
-              ),
+              child: Text('${artist.totalTracks}', textAlign: TextAlign.center),
             ),
 
             Expanded(
@@ -632,17 +583,11 @@ class _ArtistsTabState extends State<ArtistsTab> {
 
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(
-            child: SelectableText(
-              'Ошибка: ${snapshot.error}',
-            ),
-          );
+          return Center(child: SelectableText('Ошибка: ${snapshot.error}'));
         }
 
         if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(),
-          );
+          return const Center(child: CircularProgressIndicator());
         }
 
         final artists = snapshot.data!;
@@ -673,10 +618,7 @@ class _ArtistsTabState extends State<ArtistsTab> {
                       itemExtent: 52,
 
                       itemBuilder: (context, index) {
-                        return buildArtistRow(
-                          filteredArtists[index],
-                          index,
-                        );
+                        return buildArtistRow(filteredArtists[index], index);
                       },
                     ),
             ),

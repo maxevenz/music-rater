@@ -2,18 +2,22 @@ import '../database/app_database.dart';
 import '../models/artist_row.dart';
 import 'rating_service.dart';
 
+import 'package:drift/drift.dart' as drift;
+
 class ArtistService {
   final AppDatabase db;
+  final int userId;
 
-  ArtistService(this.db);
+  ArtistService(this.db, {required this.userId});
 
   // ======================================================
   // ПОЛУЧЕНИЕ СТАТИСТИКИ ИСПОЛНИТЕЛЕЙ
   // ======================================================
 
   Stream<List<ArtistRow>> watchArtists() {
-    return db.customSelect(
-      '''
+    return db
+        .customSelect(
+          '''
       SELECT
         a.id AS artist_id,
         a.name AS artist_name,
@@ -28,87 +32,81 @@ class ArtistService {
         r.originality AS originality,
         r.replayability AS replayability
 
-      FROM artists a
+            FROM artists a
 
       INNER JOIN track_artists ta
         ON a.id = ta.artist_id
 
+      INNER JOIN tracks t
+        ON ta.track_id = t.id
+
       LEFT JOIN ratings r
         ON ta.track_id = r.track_id
+
+      WHERE t.user_id = ?
 
       ORDER BY a.name COLLATE NOCASE
       ''',
 
-      readsFrom: {
-        db.artists,
-        db.trackArtists,
-        db.ratings,
-      },
-    ).watch().map((rows) {
-      final statistics = <int, _ArtistStatistics>{};
+          variables: [drift.Variable.withInt(userId)],
 
-      for (final row in rows) {
-        final artistId = row.read<int>('artist_id');
-        final artistName = row.read<String>('artist_name');
+          readsFrom: {db.artists, db.trackArtists, db.tracks, db.ratings},
+        )
+        .watch()
+        .map((rows) {
+          final statistics = <int, _ArtistStatistics>{};
 
-        final artist = statistics.putIfAbsent(
-          artistId,
-          () => _ArtistStatistics(
-            id: artistId,
-            name: artistName,
-          ),
-        );
+          for (final row in rows) {
+            final artistId = row.read<int>('artist_id');
+            final artistName = row.read<String>('artist_name');
 
-        artist.totalTracks++;
+            final artist = statistics.putIfAbsent(
+              artistId,
+              () => _ArtistStatistics(id: artistId, name: artistName),
+            );
 
-        final scores = <String, int?>{
-          'arrangement':
-              row.readNullable<int>('arrangement'),
+            artist.totalTracks++;
 
-          'lyrics':
-              row.readNullable<int>('lyrics'),
+            final scores = <String, int?>{
+              'arrangement': row.readNullable<int>('arrangement'),
 
-          'vocals':
-              row.readNullable<int>('vocals'),
+              'lyrics': row.readNullable<int>('lyrics'),
 
-          'atmosphere':
-              row.readNullable<int>('atmosphere'),
+              'vocals': row.readNullable<int>('vocals'),
 
-          'retrospect':
-              row.readNullable<int>('retrospect'),
+              'atmosphere': row.readNullable<int>('atmosphere'),
 
-          'soul':
-              row.readNullable<int>('soul'),
+              'retrospect': row.readNullable<int>('retrospect'),
 
-          'originality':
-              row.readNullable<int>('originality'),
+              'soul': row.readNullable<int>('soul'),
 
-          'replayability':
-              row.readNullable<int>('replayability'),
-        };
+              'originality': row.readNullable<int>('originality'),
 
-        final rating = RatingService.calculateRating(scores);
+              'replayability': row.readNullable<int>('replayability'),
+            };
 
-        if (rating != null) {
-          artist.ratedTracks++;
-          artist.ratingSum += rating;
-        }
-      }
+            final rating = RatingService.calculateRating(scores);
 
-      return statistics.values.map((artist) {
-        final average = artist.ratedTracks > 0
-            ? artist.ratingSum / artist.ratedTracks
-            : null;
+            if (rating != null) {
+              artist.ratedTracks++;
+              artist.ratingSum += rating;
+            }
+          }
 
-        return ArtistRow(
-          id: artist.id,
-          name: artist.name,
-          totalTracks: artist.totalTracks,
-          ratedTracks: artist.ratedTracks,
-          averageRating: average,
-        );
-      }).toList();
-    });
+          return statistics.values.map((artist) {
+            final average = artist.ratedTracks > 0
+                ? artist.ratingSum / artist.ratedTracks
+                : null;
+
+            return ArtistRow(
+              id: artist.id,
+              name: artist.name,
+              totalTracks: artist.totalTracks,
+              ratedTracks: artist.ratedTracks,
+              averageRating: average,
+            );
+          }).toList();
+        });
   }
 }
 
@@ -125,8 +123,5 @@ class _ArtistStatistics {
 
   double ratingSum = 0;
 
-  _ArtistStatistics({
-    required this.id,
-    required this.name,
-  });
+  _ArtistStatistics({required this.id, required this.name});
 }

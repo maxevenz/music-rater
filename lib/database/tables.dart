@@ -1,22 +1,54 @@
 import 'package:drift/drift.dart';
 
+// ======================================================
+// ПОЛЬЗОВАТЕЛИ
+// ======================================================
+
+class Users extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  TextColumn get username => text().unique()();
+
+  TextColumn get displayName => text()();
+
+  TextColumn get passwordHash => text()();
+
+  TextColumn get passwordSalt => text()();
+
+  DateTimeColumn get createdAt =>
+      dateTime().withDefault(currentDateAndTime)();
+}
+
 // tracks
 
 class Tracks extends Table {
   IntColumn get id => integer().autoIncrement()();
+
+  // Владелец композиции
+  IntColumn get userId => integer()
+      .nullable()
+      .references(
+        Users,
+        #id,
+        onDelete: KeyAction.cascade,
+      )();
 
   TextColumn get title => text()();
 
   TextColumn get language => text().nullable()();
 
   BoolColumn get isInstrumental =>
-    boolean().withDefault(const Constant(false))();
-  
+      boolean().withDefault(const Constant(false))();
+
   BoolColumn get male =>
-    boolean().withDefault(const Constant(false))();
-  
+      boolean().withDefault(const Constant(false))();
+
   BoolColumn get female =>
-    boolean().withDefault(const Constant(false))();
+      boolean().withDefault(const Constant(false))();
+
+  // Добавлена ли композиция вручную
+  BoolColumn get isManual =>
+      boolean().withDefault(const Constant(false))();
 }
 
 // artists
