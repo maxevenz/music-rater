@@ -7,6 +7,8 @@ import 'database/app_database.dart';
 import 'services/music_import_service.dart';
 import 'services/rating_service.dart';
 import 'widgets/track_rating_dialog.dart';
+import 'models/track_row.dart';
+import 'widgets/track_filter_panel.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +47,18 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<List<TrackRow>> tracksStream;
 
   bool isImporting = false;
+  final TrackFilter filter = TrackFilter();
+
+  final ScrollController scrollController =
+      ScrollController();
+
+  void refreshFilters() {
+    setState(() {});
+
+    if (scrollController.hasClients) {
+      scrollController.jumpTo(0);
+    }
+  }
 
   @override
   void initState() {
@@ -54,11 +68,12 @@ class _HomeScreenState extends State<HomeScreen> {
     tracksStream = watchTracks();
   }
 
-  @override
-  void dispose() {
-    db.close();
-    super.dispose();
-  }
+@override
+void dispose() {
+  scrollController.dispose();
+  db.close();
+  super.dispose();
+}
 
   // ======================================================
   // ПОЛУЧЕНИЕ ДАННЫХ ИЗ БАЗЫ
@@ -243,63 +258,131 @@ class _HomeScreenState extends State<HomeScreen> {
   // ЗАГОЛОВКИ ТАБЛИЦЫ
   // ======================================================
 
-  Widget buildTableHeader() {
-    const headerStyle = TextStyle(
-      fontWeight: FontWeight.bold,
-    );
+  // ======================================================
+  // КЛИКАБЕЛЬНЫЙ ЗАГОЛОВОК СТОЛБЦА
+  // ======================================================
 
+  Widget buildSortableHeader(
+    String title,
+    TrackSortColumn column, {
+    bool center = false,
+  }) {
+    final active = filter.sortColumn == column &&
+        filter.sortDirection != SortDirection.none;
+
+    return InkWell(
+      onTap: () {
+        filter.toggleSort(column);
+        refreshFilters();
+      },
+
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+
+        child: Row(
+          mainAxisAlignment: center
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.start,
+
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                overflow: TextOverflow.ellipsis,
+
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+
+                  color: active
+                      ? Colors.greenAccent
+                      : null,
+                ),
+              ),
+            ),
+
+            if (active) ...[
+              const SizedBox(width: 4),
+
+              Icon(
+                filter.sortDirection ==
+                        SortDirection.ascending
+                    ? Icons.arrow_upward
+                    : Icons.arrow_downward,
+
+                size: 16,
+                color: Colors.greenAccent,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ======================================================
+  // ЗАГОЛОВКИ ТАБЛИЦЫ
+  // ======================================================
+
+  Widget buildTableHeader() {
     return Container(
       color: Colors.white10,
+
       padding: const EdgeInsets.symmetric(
         horizontal: 16,
-        vertical: 14,
       ),
-      child: const Row(
+
+      child: Row(
         children: [
-          SizedBox(
+          const SizedBox(
             width: 60,
-            child: Text('№', style: headerStyle),
+
+            child: Text(
+              '№',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
 
           Expanded(
             flex: 3,
-            child: Text(
+            child: buildSortableHeader(
               'Исполнитель',
-              style: headerStyle,
+              TrackSortColumn.artist,
             ),
           ),
 
           Expanded(
             flex: 4,
-            child: Text(
+            child: buildSortableHeader(
               'Название',
-              style: headerStyle,
+              TrackSortColumn.title,
             ),
           ),
 
           SizedBox(
             width: 85,
-            child: Text(
+            child: buildSortableHeader(
               'Оценка',
-              style: headerStyle,
-              textAlign: TextAlign.center,
+              TrackSortColumn.rating,
+              center: true,
             ),
           ),
 
           SizedBox(
             width: 125,
-            child: Text(
+            child: buildSortableHeader(
               'Язык',
-              style: headerStyle,
-              textAlign: TextAlign.center,
+              TrackSortColumn.language,
+              center: true,
             ),
           ),
 
           Expanded(
             flex: 3,
-            child: Text(
+            child: buildSortableHeader(
               'Жанры',
-              style: headerStyle,
+              TrackSortColumn.genres,
             ),
           ),
         ],
@@ -541,23 +624,71 @@ class _HomeScreenState extends State<HomeScreen> {
                   return buildEmptyCollection();
                 }
 
+                final filteredTracks = filter.apply(tracks);
+
                 return Column(
                   children: [
+                    // Панель поиска и фильтрации
+
+                    TrackFilterPanel(
+                      filter: filter,
+                      tracks: tracks,
+                      resultCount: filteredTracks.length,
+                      onChanged: refreshFilters,
+                    ),
+
+                    // Заголовки таблицы
+
                     buildTableHeader(),
 
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: tracks.length,
-                        itemExtent: 48,
+                    // Отфильтрованный список композиций
 
-                        itemBuilder: (context, index) {
-                          return buildTrackRow(
-                            tracks[index],
-                            index,
-                          );
-                        },
-                      ),
+                    Expanded(
+                      child: filteredTracks.isEmpty
+                          ? const Center(
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.center,
+
+                                children: [
+                                  Icon(
+                                    Icons.search_off,
+                                    size: 64,
+                                    color: Colors.grey,
+                                  ),
+
+                                  SizedBox(height: 12),
+
+                                  Text(
+                                    'Ничего не найдено',
+                                    style: TextStyle(fontSize: 20),
+                                  ),
+
+                                  SizedBox(height: 6),
+
+                                  Text(
+                                    'Попробуйте изменить параметры поиска',
+                                    style: TextStyle(color: Colors.grey),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: scrollController,
+
+                              itemCount: filteredTracks.length,
+                              itemExtent: 48,
+
+                              itemBuilder: (context, index) {
+                                return buildTrackRow(
+                                  filteredTracks[index],
+                                  index,
+                                );
+                              },
+                            ),
                     ),
+
+                    // Статистика всей коллекции
 
                     buildStatistics(tracks),
                   ],
@@ -575,20 +706,3 @@ class _HomeScreenState extends State<HomeScreen> {
 // МОДЕЛЬ СТРОКИ ТАБЛИЦЫ
 // ======================================================
 
-class TrackRow {
-  final int id;
-  final String title;
-  final String artist;
-  final double? rating;
-  final String language;
-  final String genres;
-
-  const TrackRow({
-    required this.id,
-    required this.title,
-    required this.artist,
-    required this.rating,
-    required this.language,
-    required this.genres,
-  });
-}
