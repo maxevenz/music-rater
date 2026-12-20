@@ -21,6 +21,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'services/auth_service.dart';
 import 'screens/auth_screen.dart';
 import 'services/csv_migration_service.dart';
+import 'widgets/playlists_tab.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -570,7 +571,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-                    actions: [
+          actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
 
@@ -584,15 +585,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 report.mismatchingRatings == 0 &&
                 report.existingTracks == 3815 &&
                 report.databaseOnlyTracks == 36)
-
               ElevatedButton.icon(
                 onPressed: () => Navigator.pop(context, true),
 
                 icon: const Icon(Icons.restore),
 
-                label: const Text(
-                  'Восстановить коллекцию',
-                ),
+                label: const Text('Восстановить коллекцию'),
 
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.orangeAccent,
@@ -619,9 +617,7 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Colors.orangeAccent,
           ),
 
-          title: const Text(
-            'Восстановление коллекции',
-          ),
+          title: const Text('Восстановление коллекции'),
 
           content: SizedBox(
             width: 450,
@@ -629,13 +625,10 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
 
-              crossAxisAlignment:
-                  CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
 
               children: [
-                Text(
-                  'Аккаунт: @${widget.user.username}',
-                ),
+                Text('Аккаунт: @${widget.user.username}'),
 
                 const SizedBox(height: 16),
 
@@ -646,15 +639,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 const SizedBox(height: 16),
 
-                buildReportRow(
-                  'Текущая коллекция',
-                  '3851',
-                ),
+                buildReportRow('Текущая коллекция', '3851'),
 
-                buildReportRow(
-                  'Новая коллекция',
-                  '${report.totalTracks}',
-                ),
+                buildReportRow('Новая коллекция', '${report.totalTracks}'),
 
                 buildReportRow(
                   'Восстанавливаемые оценки',
@@ -673,9 +660,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   'После успешного восстановления '
                   'отменить операцию будет невозможно.',
 
-                  style: TextStyle(
-                    color: Colors.redAccent,
-                  ),
+                  style: TextStyle(color: Colors.redAccent),
                 ),
               ],
             ),
@@ -706,10 +691,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       // Выполнение миграции
 
-      final migrationResult =
-          await migrationService.restoreCollection(
-        content,
-      );
+      final migrationResult = await migrationService.restoreCollection(content);
 
       if (!mounted) return;
 
@@ -729,9 +711,7 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Colors.greenAccent,
           ),
 
-          title: const Text(
-            'Коллекция восстановлена',
-          ),
+          title: const Text('Коллекция восстановлена'),
 
           content: SizedBox(
             width: 400,
@@ -745,10 +725,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   '${migrationResult.added}',
                 ),
 
-                buildReportRow(
-                  'Восстановлено оценок',
-                  '${report.ratedTracks}',
-                ),
+                buildReportRow('Восстановлено оценок', '${report.ratedTracks}'),
 
                 buildReportRow(
                   'Совпадение оценок',
@@ -764,9 +741,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   textAlign: TextAlign.center,
 
-                  style: TextStyle(
-                    color: Colors.greenAccent,
-                  ),
+                  style: TextStyle(color: Colors.greenAccent),
                 ),
               ],
             ),
@@ -1299,7 +1274,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
 
       child: Scaffold(
         appBar: AppBar(
@@ -1415,6 +1390,8 @@ class _HomeScreenState extends State<HomeScreen> {
               Tab(icon: Icon(Icons.music_note), text: 'Треки'),
 
               Tab(icon: Icon(Icons.people), text: 'Исполнители'),
+
+              Tab(icon: Icon(Icons.queue_music), text: 'Плейлисты'),
             ],
           ),
         ),
@@ -1429,6 +1406,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   buildTracksTab(),
 
                   ArtistsTab(db: db, userId: userId),
+
+                  PlaylistsTab(db: db, userId: userId),
                 ],
               ),
             ),
